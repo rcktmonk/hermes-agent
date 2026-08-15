@@ -337,6 +337,10 @@ function appendSessionFilters(url: string, options: SessionQueryOptions): string
 export const api = {
   buildWsUrl,
   getStatus: () => fetchJSON<StatusResponse>("/api/status"),
+  getAccountUsage: (profile = getManagementProfile()) =>
+    fetchJSON<AccountUsageResponse>(
+      appendProfileParam("/api/account/usage", profile),
+    ),
   /**
    * Identity probe for the dashboard auth gate (Phase 7).
    *
@@ -1841,6 +1845,26 @@ export interface ActionStatusResponse {
   name: string;
   pid: number | null;
   running: boolean;
+}
+
+export interface AccountUsageWindow {
+  detail?: null | string;
+  label: string;
+  reset_at?: null | string;
+  used_percent?: null | number;
+}
+
+export interface AccountUsageResponse {
+  available: boolean;
+  details: string[];
+  fetched_at: string;
+  plan?: null | string;
+  provider: string;
+  rendered_lines: string[];
+  source: string;
+  title: string;
+  unavailable_reason?: null | string;
+  windows: AccountUsageWindow[];
 }
 
 export interface PlatformStatus {

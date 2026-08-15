@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { StableText } from '@/components/chat/stable-text'
 import { useViewedInterval } from '@/hooks/use-viewed-interval'
 import { compactNumber } from '@/lib/format'
-import type { UsageStats } from '@/types/hermes'
+import type { AccountUsageResponse, UsageStats } from '@/types/hermes'
 
 export function formatDuration(elapsedMs: number): string {
   const totalSeconds = Math.max(0, Math.floor(elapsedMs / 1000))
@@ -57,6 +57,45 @@ export function contextBarLabel(usage: UsageStats): string {
   const pct = Math.max(0, Math.min(100, Math.round(usage.context_percent ?? 0)))
 
   return `[${contextBar(usage.context_percent)}] ${pct}%`
+}
+
+export function accountUsageLabel(snapshot: AccountUsageResponse | null | undefined): string {
+  if (!snapshot?.available) {
+    return ''
+  }
+
+  const window = snapshot.windows.find(item => typeof item.used_percent === 'number')
+
+  if (!window || typeof window.used_percent !== 'number') {
+    return ''
+  }
+
+  const provider = snapshot.provider.trim().toLowerCase()
+
+  const providerLabel =
+    provider === 'openai-codex'
+      ? 'Codex'
+      : provider
+          .replace(/^custom:/, '')
+          .split(/[-_:]+/)
+          .filter(Boolean)
+          .map(part => part.charAt(0).toUpperCase() + part.slice(1))
+          .join(' ') || 'Account'
+
+  const remaining = Math.max(0, Math.min(100, Math.round(100 - window.used_percent)))
+
+  return `${providerLabel} ${remaining}%`
+}
+
+export async function fetchAccountUsage(
+  requestGateway: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  sessionId: string
+): Promise<AccountUsageResponse | null> {
+  try {
+    return (await requestGateway('account.usage', { session_id: sessionId })) as AccountUsageResponse
+  } catch {
+    return null
+  }
 }
 
 export function LiveDuration({ since }: { since: number | null | undefined }) {

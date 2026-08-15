@@ -6205,7 +6205,10 @@ def _desktop_build_needed(desktop_dir: Path, project_root: Path, *, source_mode:
         if not _desktop_dist_exists(desktop_dir):
             return True
     else:
-        if _desktop_packaged_executable(desktop_dir) is None:
+        packaged_executable = _desktop_packaged_executable(desktop_dir)
+        if packaged_executable is None:
+            return True
+        if _desktop_packaged_runtime_integrity_issues(packaged_executable):
             return True
 
     # A torn renderer bundle is stale no matter what the stamp says: the hash
@@ -6289,6 +6292,31 @@ def _desktop_packaged_executable(desktop_dir: Path) -> Optional[Path]:
         if matching:
             existing = matching
     return max(existing, key=lambda p: p.stat().st_mtime)
+
+
+_DESKTOP_WIN_REQUIRED_RUNTIME_FILES = (
+    "icudtl.dat",
+    "resources.pak",
+    "chrome_100_percent.pak",
+    "chrome_200_percent.pak",
+)
+
+
+def _desktop_packaged_runtime_integrity_issues(
+    packaged_executable: Optional[Path],
+    *,
+    platform: Optional[str] = None,
+) -> list[str]:
+    """Return missing Electron payload files for a packaged Desktop app."""
+    if packaged_executable is None or not packaged_executable.is_file():
+        return ["packaged executable is missing"]
+    if (platform or sys.platform) != "win32":
+        return []
+    return [
+        f"missing Electron runtime file: {name}"
+        for name in _DESKTOP_WIN_REQUIRED_RUNTIME_FILES
+        if not (packaged_executable.parent / name).is_file()
+    ]
 
 
 # ─── Desktop exe integrity gate (#69179) ────────────────────────────────────
@@ -7429,6 +7457,18 @@ def cmd_gui(args: argparse.Namespace):
 
     packaged_executable = _desktop_packaged_executable(desktop_dir)
 
+    runtime_integrity_issues = (
+        []
+        if source_mode
+        else _desktop_packaged_runtime_integrity_issues(packaged_executable)
+    )
+    if skip_build and runtime_integrity_issues:
+        print("⚠ Existing Hermes Desktop package is incomplete; rebuilding despite --skip-build:")
+        for issue in runtime_integrity_issues:
+            print(f"  - {issue}")
+        skip_build = False
+        force_build = True
+
     if source_mode or not skip_build:
         npm = _resolve_node_runtime_npm()
         if not npm:
@@ -7584,6 +7624,14 @@ def cmd_gui(args: argparse.Namespace):
                 ):
                     sys.exit(1)
                 packaged_executable = verified_executable
+                runtime_integrity_issues = _desktop_packaged_runtime_integrity_issues(
+                    packaged_executable
+                )
+                if runtime_integrity_issues:
+                    print("✗ Desktop package build produced an incomplete Electron app:")
+                    for issue in runtime_integrity_issues:
+                        print(f"  - {issue}")
+                    sys.exit(1)
 
             # Build succeeded — write the stamp so next run can skip
             _write_desktop_build_stamp(PROJECT_ROOT, source_mode=source_mode)

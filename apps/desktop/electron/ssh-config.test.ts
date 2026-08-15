@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import path from 'node:path'
 
 import { test } from 'vitest'
 
 import { collectSshConfigHosts, parseSshConfigHosts, parseSshConfigIncludes, parseSshGOutput } from './ssh-config'
+
+const home = path.join(path.sep, 'home', 'u')
+const ssh = (...parts: string[]) => path.join(home, '.ssh', ...parts)
 
 test('parseSshConfigHosts keeps literal aliases and drops wildcard/negated patterns', () => {
   const cfg = [
@@ -28,14 +32,14 @@ test('parseSshConfigIncludes extracts include tokens', () => {
 
 test('collectSshConfigHosts follows Include directives (read-only)', () => {
   const files = {
-    '/home/u/.ssh/config': 'Host main\nInclude work\nInclude ~/abs_inc',
-    '/home/u/.ssh/work': 'Host work-box\nInclude nested',
-    '/home/u/.ssh/nested': 'Host deep',
-    '/home/u/abs_inc': 'Host home-abs'
+    [ssh('config')]: 'Host main\nInclude work\nInclude ~/abs_inc',
+    [ssh('work')]: 'Host work-box\nInclude nested',
+    [ssh('nested')]: 'Host deep',
+    [path.join(home, 'abs_inc')]: 'Host home-abs'
   }
 
-  const hosts = collectSshConfigHosts('/home/u/.ssh/config', {
-    homeDir: '/home/u',
+  const hosts = collectSshConfigHosts(ssh('config'), {
+    homeDir: home,
     readFile: p => files[p] ?? null
   })
 
@@ -48,12 +52,12 @@ test('collectSshConfigHosts tolerates a missing config file', () => {
 
 test('collectSshConfigHosts does not loop on a self-include cycle', () => {
   const files = {
-    '/home/u/.ssh/config': 'Host a\nInclude loop',
-    '/home/u/.ssh/loop': 'Host b\nInclude config' // points back at config
+    [ssh('config')]: 'Host a\nInclude loop',
+    [ssh('loop')]: 'Host b\nInclude config' // points back at config
   }
 
-  const hosts = collectSshConfigHosts('/home/u/.ssh/config', {
-    homeDir: '/home/u',
+  const hosts = collectSshConfigHosts(ssh('config'), {
+    homeDir: home,
     readFile: p => files[p] ?? null
   })
 
@@ -62,16 +66,16 @@ test('collectSshConfigHosts does not loop on a self-include cycle', () => {
 
 test('collectSshConfigHosts expands globbed includes via injected globSync', () => {
   const files = {
-    '/home/u/.ssh/config': 'Host root\nInclude config.d/*',
-    '/home/u/.ssh/config.d/10-work': 'Host work',
-    '/home/u/.ssh/config.d/20-home': 'Host home'
+    [ssh('config')]: 'Host root\nInclude config.d/*',
+    [ssh('config.d', '10-work')]: 'Host work',
+    [ssh('config.d', '20-home')]: 'Host home'
   }
 
-  const hosts = collectSshConfigHosts('/home/u/.ssh/config', {
-    homeDir: '/home/u',
+  const hosts = collectSshConfigHosts(ssh('config'), {
+    homeDir: home,
     readFile: p => files[p] ?? null,
     globSync: pattern =>
-      pattern.endsWith('config.d/*') ? ['/home/u/.ssh/config.d/10-work', '/home/u/.ssh/config.d/20-home'] : [pattern]
+      pattern.endsWith(path.join('config.d', '*')) ? [ssh('config.d', '10-work'), ssh('config.d', '20-home')] : [pattern]
   })
 
   assert.deepEqual(hosts.sort(), ['home', 'root', 'work'].sort())

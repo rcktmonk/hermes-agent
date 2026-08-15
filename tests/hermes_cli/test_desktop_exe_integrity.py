@@ -53,6 +53,23 @@ def make_pe(path: Path, machine: int = PE_AMD64, *, truncate_to: int | None = No
     return path
 
 
+def test_windows_desktop_runtime_integrity_reports_missing_chromium_payload(tmp_path):
+    exe = make_pe(tmp_path / "release" / "win-unpacked" / "Hermes.exe")
+    for name in cli_main._DESKTOP_WIN_REQUIRED_RUNTIME_FILES:
+        (exe.parent / name).write_bytes(b"runtime")
+    (exe.parent / "icudtl.dat").unlink()
+    assert cli_main._desktop_packaged_runtime_integrity_issues(exe, platform="win32") == [
+        "missing Electron runtime file: icudtl.dat"
+    ]
+
+
+def test_non_windows_desktop_runtime_integrity_does_not_require_windows_payload(tmp_path):
+    exe = tmp_path / "release" / "linux-unpacked" / "hermes"
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"binary")
+    assert cli_main._desktop_packaged_runtime_integrity_issues(exe, platform="linux") == []
+
+
 # ─── _parse_pe_machine ──────────────────────────────────────────────────────
 
 

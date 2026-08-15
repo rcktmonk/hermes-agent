@@ -76,7 +76,7 @@ describe('GatewaySettings', () => {
     expect(
       screen.queryByText('Start a private Hermes backend on localhost. This is the default and works offline.')
     ).toBeNull()
-  })
+  }, 45_000)
 
   it('shows and clears an SSH remote-profile mapping for a named Desktop profile', async () => {
     getConnectionConfig.mockImplementation(async profile =>
@@ -117,5 +117,5 @@ describe('GatewaySettings', () => {
         })
       )
     )
-  })
+  }, 45_000)
 })

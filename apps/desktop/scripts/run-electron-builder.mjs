@@ -46,6 +46,9 @@ if (dist && fs.existsSync(distBinary(dist))) {
       "via @electron/get (electronVersion + ELECTRON_MIRROR)."
   )
 }
+if (process.env.HERMES_DESKTOP_BUILDER_OUTPUT) {
+  args.push(`-c.directories.output=${path.resolve(process.env.HERMES_DESKTOP_BUILDER_OUTPUT)}`)
+}
 args.push(...process.argv.slice(2))
 
 const result = spawnSync(process.execPath, [electronBuilderCli(), ...args], {

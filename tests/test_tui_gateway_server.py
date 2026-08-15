@@ -36,6 +36,62 @@ def _dispatch_sync(req: dict, transport=None) -> dict | None:
         reset_transport(token)
 
 
+def test_account_usage_rpc_resolves_credentials_from_live_agent(monkeypatch):
+    from agent import account_usage
+    from agent.account_usage import AccountUsageSnapshot, AccountUsageWindow
+
+    sid = "account-usage"
+    agent = types.SimpleNamespace(
+        provider="openai-codex",
+        base_url="https://chatgpt.com/backend-api/codex",
+        api_key="server-owned-token",
+    )
+    server._sessions[sid] = {"agent": agent}
+    captured = {}
+
+    def fake_fetch(provider, *, base_url=None, api_key=None):
+        captured.update(provider=provider, base_url=base_url, api_key=api_key)
+        return AccountUsageSnapshot(
+            provider="openai-codex",
+            source="codex",
+            fetched_at=datetime.now().astimezone(),
+            title="Account limits",
+            plan="Pro",
+            windows=(AccountUsageWindow(label="5 hour", used_percent=25.0),),
+        )
+
+    monkeypatch.setattr(account_usage, "fetch_account_usage", fake_fetch)
+    try:
+        response = server.handle_request(
+            {
+                "id": "usage",
+                "method": "account.usage",
+                "params": {
+                    "session_id": sid,
+                    "api_key": "must-be-ignored",
+                    "provider": "anthropic",
+                },
+            }
+        )
+    finally:
+        server._sessions.pop(sid, None)
+
+    assert captured == {
+        "provider": "openai-codex",
+        "base_url": "https://chatgpt.com/backend-api/codex",
+        "api_key": "server-owned-token",
+    }
+    assert response["result"]["available"] is True
+    assert response["result"]["windows"] == [
+        {"detail": None, "label": "5 hour", "reset_at": None, "used_percent": 25.0}
+    ]
+    assert "server-owned-token" not in json.dumps(response)
+
+
+def test_account_usage_rpc_is_routed_off_the_reader_thread():
+    assert "account.usage" in server._LONG_HANDLERS
+
+
 @pytest.fixture(autouse=True)
 def _neuter_agent_prewarm_timer(request, monkeypatch):
     """Stub the deferred agent pre-warm timer for every test in this module.

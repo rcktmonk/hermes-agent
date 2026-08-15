@@ -47,7 +47,7 @@
     "update:repro:launch": "bash ../../scripts/desktop-update/repro.sh launch",
     "perf:serve": "node scripts/perf/serve.mjs",
     "test:desktop": "node scripts/test-desktop.mjs",
-    "test:desktop:all": "node scripts/test-desktop.mjs all",
+    "test:desktop:all": "cross-env HERMES_DESKTOP_TEST_RELEASE_ROOT=release-check node scripts/test-desktop.mjs all",
     "test:desktop:dmg": "node scripts/test-desktop.mjs dmg",
     "test:desktop:nsis": "node scripts/test-desktop.mjs nsis",
     "test:desktop:existing": "node scripts/test-desktop.mjs existing",

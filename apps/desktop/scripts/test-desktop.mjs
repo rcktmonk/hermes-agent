@@ -10,7 +10,7 @@ import PACKAGE_JSON from '../package.json' with { type: 'json' }
 const MODE = process.argv[2] || 'help'
 const ARCH = process.arch === 'arm64' ? 'arm64' : 'x64'
 const DESKTOP_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
-const RELEASE_ROOT = path.join(DESKTOP_ROOT, 'release')
+const RELEASE_ROOT = path.resolve(DESKTOP_ROOT, process.env.HERMES_DESKTOP_TEST_RELEASE_ROOT || 'release')
 const PLATFORM = process.platform
 
 // Platform-specific packaged-app layout. The thin installer ships an Electron
@@ -70,7 +70,7 @@ function die(message) {
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, {
     cwd: options.cwd || DESKTOP_ROOT,
-    env: options.env || process.env,
+    env: options.env || { ...process.env, HERMES_DESKTOP_BUILDER_OUTPUT: RELEASE_ROOT },
     shell: Boolean(options.shell) || PLATFORM === 'win32',
     stdio: 'inherit'
   })
@@ -382,6 +382,7 @@ function printArtifacts(options = {}) {
 
   console.log('\nDesktop artifacts:')
   console.log(`  app: ${APP.appPath}`)
+  console.log(`  release root: ${RELEASE_ROOT}`)
   if (PLATFORM === 'darwin') {
     console.log(`  dmg: ${resolveDmgPath()}`)
   } else if (PLATFORM === 'win32') {

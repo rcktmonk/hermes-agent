@@ -1,5 +1,5 @@
 import { useStore } from '@nanostores/react'
-import { useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import type { CommandCenterSection } from '@/app/command-center'
 import { useApprovalModeStatusbarItem } from '@/app/shell/approval-mode-menu'
@@ -13,7 +13,7 @@ import { useI18n } from '@/i18n'
 import { displayPath, pathLeaf } from '@/lib/display-path'
 import { Activity, AlertCircle, Clock, Command, FolderOpen, Globe, Hash, Loader2, Terminal } from '@/lib/icons'
 import type { RuntimeReadinessResult } from '@/lib/runtime-readiness'
-import { contextBarLabel, LiveDuration, usageContextLabel } from '@/lib/statusbar'
+import { accountUsageLabel, contextBarLabel, fetchAccountUsage, LiveDuration, usageContextLabel } from '@/lib/statusbar'
 import { useStoreSelector } from '@/lib/use-session-slice'
 import { cn } from '@/lib/utils'
 import { resolveVersionStatus } from '@/lib/version-status'
@@ -46,12 +46,13 @@ import {
   $updateStatus,
   openUpdateOverlayFor
 } from '@/store/updates'
-import type { StatusResponse, UsageStats } from '@/types/hermes'
+import type { AccountUsageResponse, StatusResponse, UsageStats } from '@/types/hermes'
 
 import { CRON_ROUTE, SETTINGS_ROUTE, WEBHOOKS_ROUTE } from '../../routes'
 import type { StatusbarItem } from '../statusbar-controls'
 
 const EMPTY_USAGE: UsageStats = { calls: 0, input: 0, output: 0, total: 0 }
+const ACCOUNT_USAGE_REFRESH_MS = 15 * 60 * 1000
 
 interface StatusbarItemsOptions {
   agentsOpen: boolean
@@ -262,6 +263,56 @@ export function useStatusbarItems({
 
   const contextUsage = useMemo(() => usageContextLabel(gaugeUsage), [gaugeUsage])
   const contextBar = useMemo(() => contextBarLabel(gaugeUsage), [gaugeUsage])
+  const [accountUsage, setAccountUsage] = useState<AccountUsageResponse | null>(null)
+  const [accountUsageRefreshing, setAccountUsageRefreshing] = useState(false)
+  const [accountUsageRefreshEpoch, setAccountUsageRefreshEpoch] = useState(0)
+
+  const refreshAccountUsage = useCallback(() => {
+    setAccountUsageRefreshEpoch(epoch => epoch + 1)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    let generation = 0
+
+    const refresh = async () => {
+      const requestGeneration = ++generation
+
+      if (gatewayState !== 'open' || !activeSessionId) {
+        if (!cancelled && requestGeneration === generation) {
+          setAccountUsage(null)
+          setAccountUsageRefreshing(false)
+        }
+
+        return
+      }
+
+      setAccountUsageRefreshing(true)
+      const snapshot = await fetchAccountUsage(requestGateway, activeSessionId)
+
+      if (!cancelled && requestGeneration === generation) {
+        setAccountUsage(snapshot)
+        setAccountUsageRefreshing(false)
+      }
+    }
+
+    const initial = window.setTimeout(() => void refresh(), 0)
+    const timer = window.setInterval(() => void refresh(), ACCOUNT_USAGE_REFRESH_MS)
+
+    return () => {
+      cancelled = true
+      window.clearTimeout(initial)
+      window.clearInterval(timer)
+    }
+  }, [
+    accountUsageRefreshEpoch,
+    activeGatewayProfile,
+    activeSessionId,
+    gatewayState,
+    requestGateway
+  ])
+
+  const accountUsageStatusLabel = useMemo(() => accountUsageLabel(accountUsage), [accountUsage])
 
   const approvalModeItem = useApprovalModeStatusbarItem(activeGatewayProfile, requestGateway)
 
@@ -557,6 +608,15 @@ export function useStatusbarItems({
         variant: 'text'
       },
       {
+        detail: accountUsageRefreshing ? 'Checking…' : undefined,
+        hidden: gatewayState !== 'open' || (!accountUsageStatusLabel && !accountUsageRefreshing),
+        id: 'account-usage',
+        label: accountUsageStatusLabel || 'Account …',
+        onSelect: () => void refreshAccountUsage(),
+        title: accountUsage?.rendered_lines.length ? accountUsage.rendered_lines.join('\n') : 'Refresh account usage',
+        variant: 'action'
+      },
+      {
         detail: contextBar || undefined,
         hidden: !contextUsage,
         id: 'context-usage',
@@ -597,6 +657,9 @@ export function useStatusbarItems({
       ...(backendVersionItem ? [backendVersionItem] : [])
     ],
     [
+      accountUsage?.rendered_lines,
+      accountUsageRefreshing,
+      accountUsageStatusLabel,
       approvalModeItem,
       backendVersionItem,
       busy,
@@ -608,6 +671,7 @@ export function useStatusbarItems({
       contextUsage,
       copy,
       gaugeUsage,
+      refreshAccountUsage,
       sessionStartedAt,
       gatewayState,
       terminalShowing,

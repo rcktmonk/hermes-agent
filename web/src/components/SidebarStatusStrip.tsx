@@ -1,11 +1,58 @@
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import type { StatusResponse } from "@/lib/api";
+import { api, type AccountUsageResponse, type StatusResponse } from "@/lib/api";
+import { accountUsageLabel } from "@/lib/account-usage";
 import { cn } from "@/lib/utils";
 import { useI18n } from "@/i18n";
 
 /** Gateway + session summary for the System sidebar block (no separate strip chrome). */
+const ACCOUNT_USAGE_REFRESH_MS = 15 * 60 * 1000;
+
 export function SidebarStatusStrip({ status }: SidebarStatusStripProps) {
   const { t } = useI18n();
+  const [accountUsage, setAccountUsage] =
+    useState<AccountUsageResponse | null>(null);
+  const [accountUsageRefreshing, setAccountUsageRefreshing] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let generation = 0;
+
+    const refresh = async () => {
+      const requestGeneration = ++generation;
+      setAccountUsageRefreshing(true);
+      try {
+        const snapshot = await api.getAccountUsage();
+        if (!cancelled && requestGeneration === generation) {
+          setAccountUsage(snapshot);
+        }
+      } catch {
+        if (!cancelled && requestGeneration === generation) {
+          setAccountUsage(null);
+        }
+      } finally {
+        if (!cancelled && requestGeneration === generation) {
+          setAccountUsageRefreshing(false);
+        }
+      }
+    };
+
+    const initial = window.setTimeout(() => void refresh(), 0);
+    const timer = window.setInterval(
+      () => void refresh(),
+      ACCOUNT_USAGE_REFRESH_MS,
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+    };
+  }, [status?.config_path]);
+
+  const accountLabel = useMemo(
+    () => accountUsageLabel(accountUsage),
+    [accountUsage],
+  );
 
   if (status === null) {
     return (
@@ -36,6 +83,22 @@ export function SidebarStatusStrip({ status }: SidebarStatusStripProps) {
           <span className="text-text-tertiary">{gatewayStatusLabel}</span>{" "}
           <span className={cn("font-medium", gw.tone)}>{gw.label}</span>
         </p>
+
+        {(accountLabel || accountUsageRefreshing) && (
+          <p
+            className="break-words"
+            title={
+              accountUsage?.rendered_lines.length
+                ? accountUsage.rendered_lines.join("\n")
+                : undefined
+            }
+          >
+            <span className="text-text-tertiary">Account:</span>{" "}
+            <span className="font-medium text-text-secondary">
+              {accountUsageRefreshing ? "Checking…" : accountLabel}
+            </span>
+          </p>
+        )}
 
         <p className="break-words">
           <span className="text-text-tertiary">{activeSessionsLabel}</span>{" "}

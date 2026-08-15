@@ -6,8 +6,9 @@ import { configure } from '@testing-library/react'
 // not provided"). In the jsdom environment `globalThis` IS the window, so that
 // accessor shadows jsdom's Storage and every `localStorage.getItem(...)` in a
 // test throws "Cannot read properties of undefined". Install a real in-memory
-// Storage when the global resolves to nothing, before any test module reads it.
-if (typeof (globalThis as any).localStorage === 'undefined') {
+// Storage when the global is missing or incomplete, before any test module reads it.
+const existingLocalStorage = (globalThis as any).localStorage
+if (!existingLocalStorage || typeof existingLocalStorage.clear !== 'function') {
   const store = new Map<string, string>()
   const storage: Storage = {
     get length() {

@@ -103,7 +103,9 @@ function tightenSecretFileMode(filePath, options: SecretFileOptions = {}) {
       return false
     }
 
-    if (typeof process.getuid === 'function' && stat.uid !== process.getuid()) {
+    const currentUid = typeof process.getuid === 'function' ? process.getuid() : 0
+
+    if (typeof stat.uid === 'number' && stat.uid !== currentUid) {
       return false
     }
 

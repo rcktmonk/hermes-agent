@@ -1388,6 +1388,83 @@ def _(rid, params: dict) -> dict:
     return _ok(rid, {"failed": False, "state": state})
 
 
+@method("account.usage")
+def _(rid, params: dict) -> dict:
+    """Return a fail-open, secret-free provider account usage snapshot."""
+    session, err = _sess_nowait(params, rid)
+    if err:
+        return err
+
+    agent = session.get("agent")
+    metadata = _metadata_mirror(session)
+    provider = str(
+        (getattr(agent, "provider", "") if agent else "")
+        or metadata.get("provider")
+        or "openai-codex"
+    ).strip()
+    base_url = str(
+        (getattr(agent, "base_url", "") if agent else "")
+        or metadata.get("base_url")
+        or ""
+    ).strip() or None
+    api_key = (
+        str(getattr(agent, "api_key", "") or "").strip() or None
+        if agent
+        else None
+    )
+
+    def unavailable(reason: str = "unavailable") -> dict:
+        return {
+            "available": False,
+            "details": [],
+            "fetched_at": "",
+            "plan": None,
+            "provider": provider,
+            "rendered_lines": [],
+            "source": "",
+            "title": "Account limits",
+            "unavailable_reason": reason,
+            "windows": [],
+        }
+
+    try:
+        from agent.account_usage import fetch_account_usage, render_account_usage_lines
+
+        snapshot = fetch_account_usage(
+            provider,
+            base_url=base_url,
+            api_key=api_key,
+        )
+        if snapshot is None:
+            return _ok(rid, unavailable())
+
+        return _ok(
+            rid,
+            {
+                "available": snapshot.available,
+                "details": list(snapshot.details),
+                "fetched_at": snapshot.fetched_at.isoformat(),
+                "plan": snapshot.plan,
+                "provider": snapshot.provider,
+                "rendered_lines": render_account_usage_lines(snapshot),
+                "source": snapshot.source,
+                "title": snapshot.title,
+                "unavailable_reason": snapshot.unavailable_reason,
+                "windows": [
+                    {
+                        "detail": window.detail,
+                        "label": window.label,
+                        "reset_at": window.reset_at.isoformat() if window.reset_at else None,
+                        "used_percent": window.used_percent,
+                    }
+                    for window in snapshot.windows
+                ],
+            },
+        )
+    except Exception:
+        return _ok(rid, unavailable())
+
+
 @method("session.usage")
 def _(rid, params: dict) -> dict:
     session, err = _sess_nowait(params, rid)

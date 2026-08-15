@@ -3260,6 +3260,72 @@ async def get_health():
     }
 
 
+@app.get("/api/account/usage")
+async def get_account_usage(
+    profile: Optional[str] = None,
+):
+    """Return a fail-open, secret-free provider account usage snapshot."""
+    requested_profile = (profile or "").strip()
+    scope = (
+        _config_profile_scope(requested_profile)
+        if requested_profile and requested_profile.lower() != "current"
+        else contextlib.nullcontext()
+    )
+    provider_name = "openai-codex"
+
+    def unavailable() -> Dict[str, Any]:
+        return {
+            "available": False,
+            "details": [],
+            "fetched_at": "",
+            "plan": None,
+            "provider": provider_name,
+            "rendered_lines": [],
+            "source": "",
+            "title": "Account limits",
+            "unavailable_reason": "unavailable",
+            "windows": [],
+        }
+
+    try:
+        with scope:
+            configured_provider = str(
+                cfg_get(load_config(), "model", "provider", default="") or ""
+            ).strip()
+            provider_name = configured_provider or provider_name
+            from agent.account_usage import (
+                fetch_account_usage,
+                render_account_usage_lines,
+            )
+
+            snapshot = await asyncio.to_thread(fetch_account_usage, provider_name)
+        if snapshot is None:
+            return unavailable()
+        return {
+            "available": snapshot.available,
+            "details": list(snapshot.details),
+            "fetched_at": snapshot.fetched_at.isoformat(),
+            "plan": snapshot.plan,
+            "provider": snapshot.provider,
+            "rendered_lines": render_account_usage_lines(snapshot),
+            "source": snapshot.source,
+            "title": snapshot.title,
+            "unavailable_reason": snapshot.unavailable_reason,
+            "windows": [
+                {
+                    "detail": window.detail,
+                    "label": window.label,
+                    "reset_at": window.reset_at.isoformat() if window.reset_at else None,
+                    "used_percent": window.used_percent,
+                }
+                for window in snapshot.windows
+            ],
+        }
+    except Exception:
+        _log.debug("GET /api/account/usage failed", exc_info=True)
+        return unavailable()
+
+
 @app.get("/api/status")
 async def get_status(profile: Optional[str] = None):
     status_scope = None
